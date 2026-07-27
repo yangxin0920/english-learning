@@ -1,0 +1,623 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { getCourseById } from '../data/courses';
+import { useLocalStorage } from '../hooks/useLocalStorage';
+import { calculateRating, calculateScore, getComboLabel, getRatingColor } from '../utils/scoring';
+import { speakSentence, playCorrectSound, playWrongSound, playComboSound } from '../utils/speech';
+import type { PracticeMode, Sentence, UserStats, CourseProgress, DayStats, Rating } from '../types';
+
+function getDefaultStats(): UserStats {
+  return { totalPoints: 0, totalSentences: 0, totalCombo: 0, maxCombo: 0, studyDays: {}, streak: 0, lastStudyDate: '' };
+}
+
+export function PracticePage() {
+  const { courseId, mode } = useParams<{ courseId: string; mode: PracticeMode }>();
+  const navigate = useNavigate();
+  const course = getCourseById(courseId || '');
+
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [combo, setCombo] = useState(0);
+  const [maxCombo, setMaxCombo] = useState(0);
+  const [score, setScore] = useState(0);
+  const [results, setResults] = useState<Array<{ sentenceId: string; correct: boolean; score: number; rating: Rating }>>([]);
+  const [showResult, setShowResult] = useState(false);
+  const [isFinished, setIsFinished] = useState(false);
+  const [startTime] = useState(Date.now());
+
+  const [, setStats] = useLocalStorage<UserStats>('user-stats', getDefaultStats());
+  const [, setProgress] = useLocalStorage<CourseProgress[]>('course-progress', []);
+
+  if (!course) {
+    return (
+      <div className="text-center py-20">
+        <div className="text-5xl mb-4">😕</div>
+        <h2 className="text-xl font-bold mb-2" style={{ color: 'var(--foreground)' }}>课程未找到</h2>
+        <button onClick={() => navigate('/courses')} className="bg-transparent border-0 cursor-pointer" style={{ color: 'var(--primary)' }}>返回课程列表</button>
+      </div>
+    );
+  }
+
+  const currentSentence = course.sentences[currentIndex];
+  const totalSentences = course.sentences.length;
+
+  const handleSentenceComplete = useCallback((correct: boolean, attempts: number) => {
+    if (!currentSentence) return;
+
+    const timeSpent = (Date.now() - startTime) / 1000;
+    const newCombo = correct ? combo + 1 : 0;
+    const sentenceScore = correct ? calculateScore(combo, attempts, timeSpent) : 0;
+    const rating = calculateRating(correct ? Math.max(50, 100 - (attempts - 1) * 20) : 0);
+
+    setCombo(newCombo);
+    if (newCombo > maxCombo) setMaxCombo(newCombo);
+    setScore(prev => prev + sentenceScore);
+
+    if (correct) {
+      playCorrectSound();
+      if (newCombo >= 3) playComboSound(newCombo);
+    } else {
+      playWrongSound();
+    }
+
+    setResults(prev => [...prev, { sentenceId: currentSentence.id, correct, score: sentenceScore, rating }]);
+
+    setTimeout(() => {
+      if (currentIndex + 1 >= totalSentences) {
+        setIsFinished(true);
+        setShowResult(true);
+      } else {
+        setCurrentIndex(prev => prev + 1);
+        setShowResult(false);
+      }
+    }, correct ? 1200 : 2000);
+  }, [combo, maxCombo, currentIndex, totalSentences, currentSentence, startTime]);
+
+  // Save progress when finished
+  useEffect(() => {
+    if (!isFinished || !course) return;
+
+    const today = new Date().toISOString().split('T')[0];
+    const completedIds = results.filter(r => r.correct).map(r => r.sentenceId);
+    const elapsedMinutes = Math.round((Date.now() - startTime) / 60000);
+
+    // Update course progress
+    setProgress(prev => {
+      const existing = prev.find(p => p.courseId === course.id);
+      if (existing) {
+        return prev.map(p => p.courseId === course.id ? {
+          ...p,
+          completedSentenceIds: [...new Set([...p.completedSentenceIds, ...completedIds])],
+          bestScores: { ...p.bestScores },
+          lastPracticeDate: today,
+        } : p);
+      }
+      return [...prev, { courseId: course.id, completedSentenceIds: completedIds, bestScores: {}, lastPracticeDate: today }];
+    });
+
+    // Update user stats
+    setStats(prev => {
+      const dayStats: DayStats = prev.studyDays[today] || { date: today, sentencesCompleted: 0, timeSpent: 0, maxCombo: 0, points: 0 };
+      const newStreak = prev.lastStudyDate === today ? prev.streak : 
+        prev.lastStudyDate === new Date(Date.now() - 86400000).toISOString().split('T')[0] ? prev.streak + 1 : 1;
+
+      return {
+        totalPoints: prev.totalPoints + score,
+        totalSentences: prev.totalSentences + completedIds.length,
+        totalCombo: prev.totalCombo + maxCombo,
+        maxCombo: Math.max(prev.maxCombo, maxCombo),
+        streak: newStreak,
+        lastStudyDate: today,
+        studyDays: {
+          ...prev.studyDays,
+          [today]: {
+            ...dayStats,
+            sentencesCompleted: dayStats.sentencesCompleted + completedIds.length,
+            timeSpent: dayStats.timeSpent + elapsedMinutes,
+            maxCombo: Math.max(dayStats.maxCombo, maxCombo),
+            points: dayStats.points + score,
+          },
+        },
+      };
+    });
+  }, [isFinished]);
+
+  if (isFinished && showResult) {
+    const correctCount = results.filter(r => r.correct).length;
+    const avgScore = results.length > 0 ? Math.round(score / results.length) : 0;
+    const overallRating = calculateRating(Math.round((correctCount / totalSentences) * 100));
+
+    return (
+      <div className="max-w-lg mx-auto py-8 animate-scale-in">
+        <div className="rounded-2xl p-8 border text-center" style={{ background: 'var(--card)', borderColor: 'var(--card-border)' }}>
+          <div className="text-6xl mb-4 animate-bounce-in">🏆</div>
+          <h2 className="text-2xl font-bold mb-2" style={{ color: 'var(--foreground)' }}>练习完成！</h2>
+          <p className="text-sm opacity-60 mb-6" style={{ color: 'var(--muted)' }}>{course.title}</p>
+
+          {/* Rating */}
+          <div className="mb-6">
+            <div className="text-5xl font-extrabold animate-bounce-in" style={{ color: getRatingColor(overallRating) }}>
+              {overallRating}
+            </div>
+          </div>
+
+          {/* Stats Grid */}
+          <div className="grid grid-cols-2 gap-4 mb-6">
+            <div className="rounded-xl p-3" style={{ background: 'var(--muted-light)' }}>
+              <div className="text-xl font-bold" style={{ color: 'var(--primary)' }}>{score}</div>
+              <div className="text-xs opacity-60" style={{ color: 'var(--muted)' }}>总积分</div>
+            </div>
+            <div className="rounded-xl p-3" style={{ background: 'var(--muted-light)' }}>
+              <div className="text-xl font-bold" style={{ color: 'var(--success)' }}>{correctCount}/{totalSentences}</div>
+              <div className="text-xs opacity-60" style={{ color: 'var(--muted)' }}>正确率</div>
+            </div>
+            <div className="rounded-xl p-3" style={{ background: 'var(--muted-light)' }}>
+              <div className="text-xl font-bold" style={{ color: 'var(--warning)' }}>{maxCombo}</div>
+              <div className="text-xs opacity-60" style={{ color: 'var(--muted)' }}>最高连击</div>
+            </div>
+            <div className="rounded-xl p-3" style={{ background: 'var(--muted-light)' }}>
+              <div className="text-xl font-bold" style={{ color: 'var(--accent)' }}>{avgScore}</div>
+              <div className="text-xs opacity-60" style={{ color: 'var(--muted)' }}>平均得分</div>
+            </div>
+          </div>
+
+          <div className="flex gap-3">
+            <button
+              onClick={() => navigate(`/course/${course.id}`)}
+              className="flex-1 py-3 rounded-xl font-semibold border-0 cursor-pointer transition-all hover:scale-105"
+              style={{ background: 'var(--muted-light)', color: 'var(--foreground)' }}
+            >
+              返回课程
+            </button>
+            <button
+              onClick={() => {
+                setCurrentIndex(0);
+                setCombo(0);
+                setMaxCombo(0);
+                setScore(0);
+                setResults([]);
+                setIsFinished(false);
+                setShowResult(false);
+              }}
+              className="flex-1 py-3 rounded-xl font-semibold text-white border-0 cursor-pointer transition-all hover:scale-105"
+              style={{ background: 'var(--primary)' }}
+            >
+              再来一次
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-2xl mx-auto py-4 animate-fade-in">
+      {/* Header */}
+      <div className="flex items-center justify-between mb-6">
+        <button onClick={() => navigate(-1)} className="bg-transparent border-0 cursor-pointer text-sm flex items-center gap-1 hover:opacity-70" style={{ color: 'var(--muted)' }}>
+          ← 退出
+        </button>
+        <div className="flex items-center gap-3">
+          {/* Combo */}
+          {combo >= 3 && (
+            <div className="animate-bounce-in flex items-center gap-1 px-3 py-1 rounded-full" style={{ background: 'var(--warning-light)', color: 'var(--warning)' }}>
+              <span className="font-bold text-sm">🔥 {combo}</span>
+            </div>
+          )}
+          <div className="text-sm font-medium px-3 py-1 rounded-full" style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
+            {currentIndex + 1} / {totalSentences}
+          </div>
+        </div>
+      </div>
+
+      {/* Progress Bar */}
+      <div className="w-full h-1.5 rounded-full mb-8 overflow-hidden" style={{ background: 'var(--muted-light)' }}>
+        <div className="h-full rounded-full transition-all duration-500" style={{ width: `${((currentIndex) / totalSentences) * 100}%`, background: 'var(--primary)' }} />
+      </div>
+
+      {/* Practice Area */}
+      {currentSentence && (
+        <PracticeModeComponent
+          key={currentSentence.id}
+          sentence={currentSentence}
+          mode={mode as PracticeMode}
+          combo={combo}
+          onComplete={handleSentenceComplete}
+        />
+      )}
+    </div>
+  );
+}
+
+interface PracticeModeProps {
+  sentence: Sentence;
+  mode: PracticeMode;
+  combo: number;
+  onComplete: (correct: boolean, attempts: number) => void;
+}
+
+function PracticeModeComponent({ sentence, mode, combo, onComplete }: PracticeModeProps) {
+  switch (mode) {
+    case 'build':
+      return <BuildMode sentence={sentence} combo={combo} onComplete={onComplete} />;
+    case 'translate':
+      return <TranslateMode sentence={sentence} combo={combo} onComplete={onComplete} />;
+    case 'dictation':
+      return <DictationMode sentence={sentence} combo={combo} onComplete={onComplete} />;
+    default:
+      return <BuildMode sentence={sentence} combo={combo} onComplete={onComplete} />;
+  }
+}
+
+// ========== Build Mode: 连词成句 ==========
+function BuildMode({ sentence, combo, onComplete }: { sentence: Sentence; combo: number; onComplete: (correct: boolean, attempts: number) => void }) {
+  const [builtWords, setBuiltWords] = useState<string[]>([]);
+  const [currentWordIndex, setCurrentWordIndex] = useState(0);
+  const [input, setInput] = useState('');
+  const [attempts, setAttempts] = useState(0);
+  const [feedback, setFeedback] = useState<'correct' | 'wrong' | null>(null);
+  const [isComplete, setIsComplete] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const comboLabel = getComboLabel(combo);
+
+  const targetWord = sentence.words[currentWordIndex];
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!targetWord || isComplete) return;
+
+    const userWord = input.trim();
+    if (!userWord) return;
+
+    if (userWord.toLowerCase() === targetWord.toLowerCase()) {
+      setFeedback('correct');
+      setBuiltWords(prev => [...prev, targetWord]);
+      setInput('');
+      setAttempts(prev => prev + 1);
+
+      if (currentWordIndex + 1 >= sentence.words.length) {
+        setIsComplete(true);
+        setTimeout(() => onComplete(true, attempts + 1), 800);
+      } else {
+        setCurrentWordIndex(prev => prev + 1);
+        setTimeout(() => setFeedback(null), 400);
+      }
+    } else {
+      setFeedback('wrong');
+      setAttempts(prev => prev + 1);
+      setTimeout(() => setFeedback(null), 600);
+    }
+  };
+
+  const handleSkip = () => {
+    if (!targetWord) return;
+    setBuiltWords(prev => [...prev, targetWord]);
+    setInput('');
+    if (currentWordIndex + 1 >= sentence.words.length) {
+      setIsComplete(true);
+      setTimeout(() => onComplete(false, attempts + 1), 500);
+    } else {
+      setCurrentWordIndex(prev => prev + 1);
+    }
+  };
+
+  return (
+    <div className="animate-fade-in">
+      {/* Combo Effect */}
+      {comboLabel && (
+        <div className="text-center mb-4 animate-bounce-in">
+          <span className="text-2xl font-extrabold" style={{ color: comboLabel.color }}>{comboLabel.text}</span>
+        </div>
+      )}
+
+      {/* Chinese Prompt */}
+      <div className="text-center mb-8">
+        <div className="text-sm opacity-50 mb-2" style={{ color: 'var(--muted)' }}>请将以下中文翻译成英文</div>
+        <div className="text-2xl font-bold" style={{ color: 'var(--foreground)' }}>{sentence.chinese}</div>
+      </div>
+
+      {/* Built Sentence */}
+      <div className="rounded-2xl p-6 mb-6 min-h-[80px] flex flex-wrap items-center gap-2 border" style={{ background: 'var(--card)', borderColor: feedback === 'correct' ? 'var(--success)' : feedback === 'wrong' ? 'var(--danger)' : 'var(--card-border)' }}>
+        {builtWords.map((word, i) => (
+          <span key={i} className="px-3 py-1.5 rounded-lg text-base font-medium animate-scale-in" style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}>
+            {word}
+          </span>
+        ))}
+        {targetWord && !isComplete && (
+          <span className="px-3 py-1.5 rounded-lg text-base font-medium border-2 border-dashed animate-pulse-custom" style={{ borderColor: 'var(--primary)', color: 'var(--primary)', opacity: 0.5 }}>
+            {targetWord}
+          </span>
+        )}
+        {isComplete && (
+          <span className="text-lg font-bold animate-bounce-in" style={{ color: 'var(--success)' }}>✓</span>
+        )}
+      </div>
+
+      {/* Input */}
+      {!isComplete && (
+        <form onSubmit={handleSubmit} className="flex gap-3 mb-4">
+          <input
+            ref={inputRef}
+            type="text"
+            value={input}
+            onChange={e => setInput(e.target.value)}
+            placeholder={`输入第 ${currentWordIndex + 1} 个单词...`}
+            autoFocus
+            className={`flex-1 px-4 py-3 rounded-xl border text-base outline-none transition-all duration-200 ${feedback === 'wrong' ? 'animate-shake' : ''}`}
+            style={{
+              background: 'var(--card)',
+              borderColor: feedback === 'wrong' ? 'var(--danger)' : feedback === 'correct' ? 'var(--success)' : 'var(--card-border)',
+              color: 'var(--foreground)',
+            }}
+          />
+          <button
+            type="submit"
+            className="px-6 py-3 rounded-xl font-semibold text-white border-0 cursor-pointer transition-all hover:scale-105"
+            style={{ background: 'var(--primary)' }}
+          >
+            确认
+          </button>
+        </form>
+      )}
+
+      {/* Hint & Skip */}
+      {!isComplete && (
+        <div className="flex justify-between items-center">
+          <button
+            onClick={() => { if (inputRef.current) inputRef.current.focus(); }}
+            className="text-xs bg-transparent border-0 cursor-pointer opacity-50 hover:opacity-100"
+            style={{ color: 'var(--muted)' }}
+          >
+            提示: 第 {currentWordIndex + 1}/{sentence.words.length} 个词
+          </button>
+          <button
+            onClick={handleSkip}
+            className="text-xs bg-transparent border-0 cursor-pointer opacity-50 hover:opacity-100"
+            style={{ color: 'var(--muted)' }}
+          >
+            跳过 →
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ========== Translate Mode: 中译英 ==========
+function TranslateMode({ sentence, combo, onComplete }: { sentence: Sentence; combo: number; onComplete: (correct: boolean, attempts: number) => void }) {
+  const [input, setInput] = useState('');
+  const [attempts, setAttempts] = useState(0);
+  const [feedback, setFeedback] = useState<'correct' | 'wrong' | null>(null);
+  const [showAnswer, setShowAnswer] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const comboLabel = getComboLabel(combo);
+
+  const normalizeStr = (s: string) => s.toLowerCase().replace(/[.,!?;:'"]/g, '').replace(/\s+/g, ' ').trim();
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const userInput = normalizeStr(input);
+    const target = normalizeStr(sentence.english);
+
+    if (!userInput) return;
+
+    if (userInput === target) {
+      setFeedback('correct');
+      setTimeout(() => onComplete(true, attempts + 1), 800);
+    } else {
+      setFeedback('wrong');
+      setAttempts(prev => prev + 1);
+      if (attempts >= 2) setShowAnswer(true);
+      setTimeout(() => setFeedback(null), 600);
+    }
+  };
+
+  return (
+    <div className="animate-fade-in">
+      {comboLabel && (
+        <div className="text-center mb-4 animate-bounce-in">
+          <span className="text-2xl font-extrabold" style={{ color: comboLabel.color }}>{comboLabel.text}</span>
+        </div>
+      )}
+
+      {/* Chinese Prompt */}
+      <div className="text-center mb-8">
+        <div className="text-sm opacity-50 mb-2" style={{ color: 'var(--muted)' }}>请将以下中文翻译成英文</div>
+        <div className="text-2xl font-bold mb-4" style={{ color: 'var(--foreground)' }}>{sentence.chinese}</div>
+        <button
+          onClick={() => speakSentence(sentence.english)}
+          className="px-4 py-2 rounded-xl text-sm border-0 cursor-pointer transition-all hover:scale-105"
+          style={{ background: 'var(--primary-light)', color: 'var(--primary)' }}
+        >
+          🔊 听发音
+        </button>
+      </div>
+
+      {/* Input */}
+      <form onSubmit={handleSubmit} className="mb-4">
+        <textarea
+          ref={inputRef}
+          value={input}
+          onChange={e => setInput(e.target.value)}
+          placeholder="输入完整的英文句子..."
+          autoFocus
+          rows={3}
+          className={`w-full px-4 py-3 rounded-xl border text-base outline-none transition-all duration-200 resize-none ${feedback === 'wrong' ? 'animate-shake' : ''}`}
+          style={{
+            background: 'var(--card)',
+            borderColor: feedback === 'wrong' ? 'var(--danger)' : feedback === 'correct' ? 'var(--success)' : 'var(--card-border)',
+            color: 'var(--foreground)',
+          }}
+        />
+        <div className="flex justify-between items-center mt-3">
+          <span className="text-xs opacity-50" style={{ color: 'var(--muted)' }}>
+            尝试次数: {attempts}
+          </span>
+          <button
+            type="submit"
+            className="px-6 py-2.5 rounded-xl font-semibold text-white border-0 cursor-pointer transition-all hover:scale-105"
+            style={{ background: 'var(--primary)' }}
+          >
+            提交
+          </button>
+        </div>
+      </form>
+
+      {/* Show Answer */}
+      {showAnswer && (
+        <div className="rounded-xl p-4 mt-4 animate-slide-up border" style={{ background: 'var(--warning-light)', borderColor: 'var(--warning)' }}>
+          <div className="text-xs font-medium mb-1" style={{ color: 'var(--warning)' }}>参考答案:</div>
+          <div className="text-base font-medium" style={{ color: 'var(--foreground)' }}>{sentence.english}</div>
+          <button
+            onClick={() => { setShowAnswer(false); setInput(''); setAttempts(0); if (inputRef.current) inputRef.current.focus(); }}
+            className="mt-2 text-xs bg-transparent border-0 cursor-pointer underline"
+            style={{ color: 'var(--primary)' }}
+          >
+            继续尝试
+          </button>
+        </div>
+      )}
+
+      {feedback === 'correct' && (
+        <div className="text-center mt-4 animate-bounce-in">
+          <span className="text-3xl font-bold" style={{ color: 'var(--success)' }}>✓ 正确!</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ========== Dictation Mode: 听写模式 ==========
+function DictationMode({ sentence, combo, onComplete }: { sentence: Sentence; combo: number; onComplete: (correct: boolean, attempts: number) => void }) {
+  const [input, setInput] = useState('');
+  const [attempts, setAttempts] = useState(0);
+  const [feedback, setFeedback] = useState<'correct' | 'wrong' | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [showAnswer, setShowAnswer] = useState(false);
+  const [playCount, setPlayCount] = useState(0);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const comboLabel = getComboLabel(combo);
+
+  const normalizeStr = (s: string) => s.toLowerCase().replace(/[.,!?;:'"]/g, '').replace(/\s+/g, ' ').trim();
+
+  const handlePlay = async () => {
+    setIsPlaying(true);
+    try {
+      await speakSentence(sentence.english);
+    } catch {
+      // speech not supported
+    }
+    setIsPlaying(false);
+    setPlayCount(prev => prev + 1);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const userInput = normalizeStr(input);
+    const target = normalizeStr(sentence.english);
+
+    if (!userInput) return;
+
+    if (userInput === target) {
+      setFeedback('correct');
+      setTimeout(() => onComplete(true, attempts + 1), 800);
+    } else {
+      setFeedback('wrong');
+      setAttempts(prev => prev + 1);
+      if (attempts >= 2) setShowAnswer(true);
+      setTimeout(() => setFeedback(null), 600);
+    }
+  };
+
+  // Auto play on mount
+  useEffect(() => {
+    const timer = setTimeout(() => handlePlay(), 500);
+    return () => clearTimeout(timer);
+  }, []);
+
+  return (
+    <div className="animate-fade-in">
+      {comboLabel && (
+        <div className="text-center mb-4 animate-bounce-in">
+          <span className="text-2xl font-extrabold" style={{ color: comboLabel.color }}>{comboLabel.text}</span>
+        </div>
+      )}
+
+      {/* Audio Section */}
+      <div className="text-center mb-8">
+        <div className="text-sm opacity-50 mb-4" style={{ color: 'var(--muted)' }}>听发音，写出你听到的英文句子</div>
+        
+        <button
+          onClick={handlePlay}
+          disabled={isPlaying}
+          className={`w-24 h-24 rounded-full border-0 cursor-pointer transition-all duration-300 flex items-center justify-center text-4xl ${isPlaying ? 'animate-pulse-custom scale-110' : 'hover:scale-110'}`}
+          style={{
+            background: `linear-gradient(135deg, var(--primary), var(--accent))`,
+            boxShadow: isPlaying ? '0 0 30px rgba(99,102,241,0.5)' : '0 4px 20px rgba(99,102,241,0.2)',
+          }}
+        >
+          {isPlaying ? '🔊' : '▶️'}
+        </button>
+        
+        <div className="mt-3 text-xs opacity-50" style={{ color: 'var(--muted)' }}>
+          已播放 {playCount} 次 {playCount === 0 && '(点击播放)'}
+        </div>
+      </div>
+
+      {/* Input */}
+      <form onSubmit={handleSubmit} className="mb-4">
+        <textarea
+          ref={inputRef}
+          value={input}
+          onChange={e => setInput(e.target.value)}
+          placeholder="输入你听到的英文句子..."
+          autoFocus
+          rows={3}
+          className={`w-full px-4 py-3 rounded-xl border text-base outline-none transition-all duration-200 resize-none ${feedback === 'wrong' ? 'animate-shake' : ''}`}
+          style={{
+            background: 'var(--card)',
+            borderColor: feedback === 'wrong' ? 'var(--danger)' : feedback === 'correct' ? 'var(--success)' : 'var(--card-border)',
+            color: 'var(--foreground)',
+          }}
+        />
+        <div className="flex justify-between items-center mt-3">
+          <button
+            type="button"
+            onClick={handlePlay}
+            className="px-4 py-2 rounded-xl text-sm border-0 cursor-pointer transition-all hover:scale-105"
+            style={{ background: 'var(--muted-light)', color: 'var(--foreground)' }}
+          >
+            🔊 再听一次
+          </button>
+          <button
+            type="submit"
+            className="px-6 py-2.5 rounded-xl font-semibold text-white border-0 cursor-pointer transition-all hover:scale-105"
+            style={{ background: 'var(--primary)' }}
+          >
+            提交
+          </button>
+        </div>
+      </form>
+
+      {/* Show Answer */}
+      {showAnswer && (
+        <div className="rounded-xl p-4 mt-4 animate-slide-up border" style={{ background: 'var(--warning-light)', borderColor: 'var(--warning)' }}>
+          <div className="text-xs font-medium mb-1" style={{ color: 'var(--warning)' }}>正确答案:</div>
+          <div className="text-base font-medium" style={{ color: 'var(--foreground)' }}>{sentence.english}</div>
+          <button
+            onClick={() => { setShowAnswer(false); setInput(''); setAttempts(0); if (inputRef.current) inputRef.current.focus(); }}
+            className="mt-2 text-xs bg-transparent border-0 cursor-pointer underline"
+            style={{ color: 'var(--primary)' }}
+          >
+            继续尝试
+          </button>
+        </div>
+      )}
+
+      {feedback === 'correct' && (
+        <div className="text-center mt-4 animate-bounce-in">
+          <span className="text-3xl font-bold" style={{ color: 'var(--success)' }}>✓ 正确!</span>
+        </div>
+      )}
+    </div>
+  );
+}

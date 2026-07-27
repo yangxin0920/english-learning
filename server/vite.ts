@@ -6,7 +6,6 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
-import viteConfig from '../vite.config';
 
 const isDev = process.env.COZE_PROJECT_ENV !== 'PROD';
 
@@ -15,9 +14,22 @@ const isDev = process.env.COZE_PROJECT_ENV !== 'PROD';
  */
 export async function setupViteMiddleware(app: Application) {
   const vite = await createViteServer({
-    ...viteConfig,
+    configFile: path.resolve(process.cwd(), 'vite.config.ts'),
     server: {
-      ...viteConfig.server,
+      port: 5000,
+      host: '0.0.0.0',
+      allowedHosts: true,
+      hmr: {
+        overlay: true,
+        path: '/hot/vite-hmr',
+        port: 6000,
+        clientPort: 443,
+        timeout: 30000,
+      },
+      watch: {
+        usePolling: true,
+        interval: 100,
+      },
       middlewareMode: true,
     },
     appType: 'spa',

@@ -2,8 +2,11 @@
 
 ## 技术栈
 
-- **核心**: Vite 7, TypeScript, Express
+- **核心**: Vite 7, TypeScript, Express, React 19
+- **路由**: React Router DOM
 - **UI**: Tailwind CSS
+- **发音**: Web Speech API (浏览器原生)
+- **存储**: localStorage
 
 ## 目录结构
 
@@ -13,19 +16,45 @@
 │   ├── dev.sh          # 开发环境启动脚本
 │   ├── prepare.sh      # 预处理脚本
 │   └── start.sh        # 生产环境启动脚本
-├── server/             # 服务端逻辑
+├── server/             # 服务端逻辑（Express，提供SPA静态文件服务）
 │   ├── routes/         # API 路由
 │   ├── server.ts       # Express 服务入口
 │   └── vite.ts         # Vite 中间件集成
 ├── src/                # 前端源码
-│   ├── index.css       # 全局样式
-│   ├── index.ts        # 客户端入口
-│   └── main.ts         # 主逻辑
+│   ├── main.tsx        # React 入口
+│   ├── App.tsx         # 路由配置
+│   ├── index.css       # 全局样式（含主题变量、动画）
+│   ├── types/          # TypeScript 类型定义
+│   │   └── index.ts
+│   ├── data/           # 课程数据
+│   │   └── courses.ts
+│   ├── hooks/          # 自定义 Hooks
+│   │   └── useLocalStorage.ts
+│   ├── utils/          # 工具函数
+│   │   ├── speech.ts   # Web Speech API 封装 + 音效
+│   │   └── scoring.ts  # 评分/评级/连击计算
+│   ├── components/     # 通用组件
+│   │   └── Layout.tsx  # 布局 + 导航
+│   └── pages/          # 页面组件
+│       ├── HomePage.tsx        # 首页
+│       ├── CourseListPage.tsx  # 课程列表
+│       ├── CourseDetailPage.tsx # 课程详情
+│       ├── PracticePage.tsx    # 练习页（含三种模式）
+│       └── StatsPage.tsx       # 学习数据统计
 ├── index.html          # 入口 HTML
 ├── package.json        # 项目依赖管理
 ├── tsconfig.json       # TypeScript 配置
-└── vite.config.ts      # Vite 配置
+└── vite.config.ts      # Vite 配置（含 React 插件）
 ```
+
+## 功能模块
+
+- **连词成句 (build)**: 逐词输入英文，系统逐步拼接反馈
+- **中译英 (translate)**: 看中文打英文完整句子
+- **听写模式 (dictation)**: 听发音写句子（Web Speech API）
+- **游戏化**: 连击系统、SSS评级、积分统计
+- **课程管理**: 预置5套课程，进度localStorage持久化
+- **学习数据**: 热力图、学习时长、连击记录
 
 ## 包管理规范
 
@@ -39,6 +68,8 @@
 ## 开发规范
 
 - 使用 Tailwind CSS 进行样式开发
+- 主题切换通过 CSS 变量 + `.dark` class 实现
+- 所有数据持久化通过 `useLocalStorage` hook
 
 ### 编码规范
 
