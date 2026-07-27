@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { getCourseById } from '../data/courses';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { calculateRating, calculateScore, getComboLabel, getRatingColor } from '../utils/scoring';
-import { speakSentence, playCorrectSound, playWrongSound, playComboSound } from '../utils/speech';
+import { speakSentence, playCorrectSound, playWrongSound, playComboSound, recognizeSpeech } from '../utils/speech';
 import type { PracticeMode, Sentence, UserStats, CourseProgress, DayStats, Rating } from '../types';
 
 function getDefaultStats(): UserStats {
@@ -256,10 +256,22 @@ function BuildMode({ sentence, combo, onComplete }: { sentence: Sentence; combo:
   const [attempts, setAttempts] = useState(0);
   const [feedback, setFeedback] = useState<'correct' | 'wrong' | null>(null);
   const [isComplete, setIsComplete] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const comboLabel = getComboLabel(combo);
 
   const targetWord = sentence.words[currentWordIndex];
+
+  const handleVoiceInput = async () => {
+    setIsRecording(true);
+    const text = await recognizeSpeech();
+    setIsRecording(false);
+    if (text) {
+      // Take the first word from recognized speech
+      const firstWord = text.trim().split(/\s+/)[0] || '';
+      setInput(firstWord);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -334,7 +346,7 @@ function BuildMode({ sentence, combo, onComplete }: { sentence: Sentence; combo:
 
       {/* Input */}
       {!isComplete && (
-        <form onSubmit={handleSubmit} className="flex gap-3 mb-4">
+        <form onSubmit={handleSubmit} className="flex gap-2 mb-4">
           <input
             ref={inputRef}
             type="text"
@@ -349,6 +361,19 @@ function BuildMode({ sentence, combo, onComplete }: { sentence: Sentence; combo:
               color: 'var(--foreground)',
             }}
           />
+          <button
+            type="button"
+            onClick={handleVoiceInput}
+            disabled={isRecording}
+            className={`px-3 py-3 rounded-xl border-0 cursor-pointer transition-all hover:scale-105 text-lg ${isRecording ? 'animate-pulse-custom' : ''}`}
+            style={{
+              background: isRecording ? 'var(--danger-light)' : 'var(--muted-light)',
+              color: isRecording ? 'var(--danger)' : 'var(--foreground)',
+            }}
+            title="语音输入"
+          >
+            {isRecording ? '🔴' : '🎤'}
+          </button>
           <button
             type="submit"
             className="px-6 py-3 rounded-xl font-semibold text-white border-0 cursor-pointer transition-all hover:scale-105"
@@ -388,6 +413,7 @@ function TranslateMode({ sentence, combo, onComplete }: { sentence: Sentence; co
   const [attempts, setAttempts] = useState(0);
   const [feedback, setFeedback] = useState<'correct' | 'wrong' | null>(null);
   const [showAnswer, setShowAnswer] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const comboLabel = getComboLabel(combo);
 
@@ -408,6 +434,15 @@ function TranslateMode({ sentence, combo, onComplete }: { sentence: Sentence; co
       setAttempts(prev => prev + 1);
       if (attempts >= 2) setShowAnswer(true);
       setTimeout(() => setFeedback(null), 600);
+    }
+  };
+
+  const handleVoiceInput = async () => {
+    setIsRecording(true);
+    const text = await recognizeSpeech();
+    setIsRecording(false);
+    if (text) {
+      setInput(text);
     }
   };
 
@@ -438,7 +473,7 @@ function TranslateMode({ sentence, combo, onComplete }: { sentence: Sentence; co
           ref={inputRef}
           value={input}
           onChange={e => setInput(e.target.value)}
-          placeholder="输入完整的英文句子..."
+          placeholder="输入完整的英文句子，或点击麦克风语音输入..."
           autoFocus
           rows={3}
           className={`w-full px-4 py-3 rounded-xl border text-base outline-none transition-all duration-200 resize-none ${feedback === 'wrong' ? 'animate-shake' : ''}`}
@@ -449,9 +484,18 @@ function TranslateMode({ sentence, combo, onComplete }: { sentence: Sentence; co
           }}
         />
         <div className="flex justify-between items-center mt-3">
-          <span className="text-xs opacity-50" style={{ color: 'var(--muted)' }}>
-            尝试次数: {attempts}
-          </span>
+          <button
+            type="button"
+            onClick={handleVoiceInput}
+            disabled={isRecording}
+            className={`px-4 py-2 rounded-xl text-sm border-0 cursor-pointer transition-all hover:scale-105 flex items-center gap-1.5 ${isRecording ? 'animate-pulse-custom' : ''}`}
+            style={{
+              background: isRecording ? 'var(--danger-light)' : 'var(--muted-light)',
+              color: isRecording ? 'var(--danger)' : 'var(--foreground)',
+            }}
+          >
+            {isRecording ? '🔴 录音中...' : '🎤 语音输入'}
+          </button>
           <button
             type="submit"
             className="px-6 py-2.5 rounded-xl font-semibold text-white border-0 cursor-pointer transition-all hover:scale-105"
@@ -494,6 +538,7 @@ function DictationMode({ sentence, combo, onComplete }: { sentence: Sentence; co
   const [isPlaying, setIsPlaying] = useState(false);
   const [showAnswer, setShowAnswer] = useState(false);
   const [playCount, setPlayCount] = useState(0);
+  const [isRecording, setIsRecording] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const comboLabel = getComboLabel(combo);
 
@@ -525,6 +570,15 @@ function DictationMode({ sentence, combo, onComplete }: { sentence: Sentence; co
       setAttempts(prev => prev + 1);
       if (attempts >= 2) setShowAnswer(true);
       setTimeout(() => setFeedback(null), 600);
+    }
+  };
+
+  const handleVoiceInput = async () => {
+    setIsRecording(true);
+    const text = await recognizeSpeech();
+    setIsRecording(false);
+    if (text) {
+      setInput(text);
     }
   };
 
@@ -569,7 +623,7 @@ function DictationMode({ sentence, combo, onComplete }: { sentence: Sentence; co
           ref={inputRef}
           value={input}
           onChange={e => setInput(e.target.value)}
-          placeholder="输入你听到的英文句子..."
+          placeholder="输入你听到的英文句子，或点击麦克风语音输入..."
           autoFocus
           rows={3}
           className={`w-full px-4 py-3 rounded-xl border text-base outline-none transition-all duration-200 resize-none ${feedback === 'wrong' ? 'animate-shake' : ''}`}
@@ -580,14 +634,28 @@ function DictationMode({ sentence, combo, onComplete }: { sentence: Sentence; co
           }}
         />
         <div className="flex justify-between items-center mt-3">
-          <button
-            type="button"
-            onClick={handlePlay}
-            className="px-4 py-2 rounded-xl text-sm border-0 cursor-pointer transition-all hover:scale-105"
-            style={{ background: 'var(--muted-light)', color: 'var(--foreground)' }}
-          >
-            🔊 再听一次
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handlePlay}
+              className="px-4 py-2 rounded-xl text-sm border-0 cursor-pointer transition-all hover:scale-105"
+              style={{ background: 'var(--muted-light)', color: 'var(--foreground)' }}
+            >
+              🔊 再听一次
+            </button>
+            <button
+              type="button"
+              onClick={handleVoiceInput}
+              disabled={isRecording}
+              className={`px-4 py-2 rounded-xl text-sm border-0 cursor-pointer transition-all hover:scale-105 flex items-center gap-1.5 ${isRecording ? 'animate-pulse-custom' : ''}`}
+              style={{
+                background: isRecording ? 'var(--danger-light)' : 'var(--muted-light)',
+                color: isRecording ? 'var(--danger)' : 'var(--foreground)',
+              }}
+            >
+              {isRecording ? '🔴 录音中...' : '🎤 语音输入'}
+            </button>
+          </div>
           <button
             type="submit"
             className="px-6 py-2.5 rounded-xl font-semibold text-white border-0 cursor-pointer transition-all hover:scale-105"
