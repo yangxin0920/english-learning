@@ -9,6 +9,8 @@ import AchievementsPage from './pages/AchievementsPage';
 import CreateCoursePage from './pages/CreateCoursePage';
 import WordPassMapPage from './pages/WordPassMapPage';
 import WordPassPlayPage from './pages/WordPassPlayPage';
+import LoginPage from './pages/LoginPage';
+import { ProfilePage } from './pages/ProfilePage';
 import { useTheme, useLocalStorage } from './hooks/useLocalStorage';
 import type { UserStats, WrongSentence, DailyChallenge } from './types';
 import { generateDailyChallenge } from './utils/challenges';
@@ -36,33 +38,39 @@ export default function App() {
   );
 
   return (
-    <Layout isDark={isDark} toggleTheme={toggleTheme}>
+    <>
+      <Layout isDark={isDark} toggleTheme={toggleTheme}>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/courses" element={<CourseListPage />} />
+          <Route path="/courses/create" element={<CreateCoursePage />} />
+          <Route path="/courses/edit/:courseId" element={<CreateCoursePage />} />
+          <Route path="/course/:courseId" element={<CourseDetailPage />} />
+          <Route path="/practice/:courseId/:mode" element={<PracticePage />} />
+          <Route path="/practice/wrongbook" element={<PracticePage />} />
+          <Route path="/stats" element={<StatsPage />} />
+          <Route
+            path="/achievements"
+            element={
+              <AchievementsPage
+                stats={stats}
+                unlockedAchievements={unlockedAchievements}
+                wrongBook={wrongBook}
+                dailyChallenge={dailyChallenge}
+              />
+            }
+          />
+          <Route path="/wordpass/:courseId" element={<WordPassMapPage />} />
+          <Route
+            path="/wordpass/:courseId/play/:levelId"
+            element={<WordPassPlayPage />}
+          />
+          <Route path="/profile" element={<ProfilePage />} />
+        </Routes>
+      </Layout>
       <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/courses" element={<CourseListPage />} />
-        <Route path="/courses/create" element={<CreateCoursePage />} />
-        <Route path="/courses/edit/:courseId" element={<CreateCoursePage />} />
-        <Route path="/course/:courseId" element={<CourseDetailPage />} />
-        <Route path="/practice/:courseId/:mode" element={<PracticePage />} />
-        <Route path="/practice/wrongbook" element={<PracticePage />} />
-        <Route path="/stats" element={<StatsPage />} />
-        <Route
-          path="/achievements"
-          element={
-            <AchievementsPage
-              stats={stats}
-              unlockedAchievements={unlockedAchievements}
-              wrongBook={wrongBook}
-              dailyChallenge={dailyChallenge}
-            />
-          }
-        />
-        <Route path="/wordpass/:courseId" element={<WordPassMapPage />} />
-        <Route
-          path="/wordpass/:courseId/play/:levelId"
-          element={<WordPassPlayPage />}
-        />
+        <Route path="/login" element={<LoginPage />} />
       </Routes>
-    </Layout>
+    </>
   );
 }

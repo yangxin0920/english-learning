@@ -1,4 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { getSupabaseBrowserClientWithRetry } from '@/lib/supabase-browser';
+import type { User } from '@supabase/supabase-js';
 import type { ReactNode } from 'react';
 
 interface LayoutProps {
@@ -10,11 +13,29 @@ interface LayoutProps {
 export function Layout({ children, isDark, toggleTheme }: LayoutProps) {
   const location = useLocation();
   const isHome = location.pathname === '/';
+  const [user, setUser] = useState<User | null>(null);
+
+  useEffect(() => {
+    checkUser();
+  }, []);
+
+  const checkUser = async () => {
+    try {
+      const supabase = await getSupabaseBrowserClientWithRetry();
+      const { data: { user } } = await supabase.auth.getUser();
+      setUser(user);
+    } catch {
+      // Not logged in
+    }
+  };
+
+  const displayName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || '';
+  const initial = displayName ? displayName.charAt(0).toUpperCase() : '?';
 
   return (
     <div className="min-h-screen flex flex-col" style={{ background: 'var(--background)', color: 'var(--foreground)' }}>
       {/* Navigation */}
-      <nav className="sticky top-0 z-50 backdrop-blur-xl border-b" style={{ 
+      <nav className="sticky top-0 z-50 backdrop-blur-xl border-b" style={{
         background: isDark ? 'rgba(15,23,42,0.85)' : 'rgba(255,255,255,0.85)',
         borderColor: 'var(--card-border)'
       }}>
@@ -29,7 +50,7 @@ export function Layout({ children, isDark, toggleTheme }: LayoutProps) {
             <NavLink to="/courses" active={location.pathname.startsWith('/course') || (location.pathname.startsWith('/practice') && location.pathname !== '/practice/wrongbook')} label="课程" icon="📚" />
             <NavLink to="/achievements" active={location.pathname === '/achievements'} label="成就" icon="🏆" />
             <NavLink to="/stats" active={location.pathname === '/stats'} label="数据" icon="📊" />
-            
+
             <button
               onClick={toggleTheme}
               className="w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-200 hover:scale-110 border-0 cursor-pointer"
@@ -38,6 +59,25 @@ export function Layout({ children, isDark, toggleTheme }: LayoutProps) {
             >
               {isDark ? '☀️' : '🌙'}
             </button>
+
+            {user ? (
+              <Link
+                to="/profile"
+                className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold no-underline transition-all hover:scale-110"
+                style={{ background: 'var(--primary)', color: '#fff' }}
+                title="个人中心"
+              >
+                {initial}
+              </Link>
+            ) : (
+              <Link
+                to="/login"
+                className="px-3 py-1.5 rounded-xl text-sm font-medium no-underline transition-all hover:scale-105"
+                style={{ background: 'var(--primary)', color: '#fff' }}
+              >
+                登录
+              </Link>
+            )}
           </div>
         </div>
       </nav>

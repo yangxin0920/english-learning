@@ -3,6 +3,24 @@ import { TTSClient, ASRClient, Config, HeaderUtils } from 'coze-coding-dev-sdk';
 
 const router = Router();
 
+// Supabase config route
+router.get('/api/supabase-config', (_req: Request, res: Response) => {
+  try {
+    const url = process.env.COZE_SUPABASE_URL;
+    const anonKey = process.env.COZE_SUPABASE_ANON_KEY;
+
+    if (!url || !anonKey) {
+      res.status(500).json({ error: 'Supabase credentials not configured' });
+      return;
+    }
+
+    res.json({ url, anonKey });
+  } catch (error) {
+    console.error('Failed to get Supabase config:', error);
+    res.status(500).json({ error: 'Failed to get Supabase config' });
+  }
+});
+
 // TTS: Text-to-Speech
 router.post('/api/tts', async (req: Request, res: Response) => {
   try {
