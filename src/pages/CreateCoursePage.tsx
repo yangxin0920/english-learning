@@ -243,14 +243,15 @@ export default function CreateCoursePage() {
                   {DIFFICULTY_OPTIONS.map((opt) => (
                     <button
                       key={opt.value}
+                      type="button"
                       onClick={() => setDifficulty(opt.value)}
-                      className={`flex-1 py-2 rounded-xl text-sm font-medium border transition-all ${
+                      className={`flex-1 py-2.5 rounded-xl text-sm font-semibold border-2 transition-all ${
                         difficulty === opt.value
-                          ? 'border-primary bg-primary/10 text-foreground'
-                          : 'border-border bg-background text-muted-foreground hover:border-primary/50'
+                          ? 'border-primary bg-primary/20 text-primary shadow-sm'
+                          : 'border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground'
                       }`}
                     >
-                      {opt.label}
+                      {difficulty === opt.value && '✓ '}{opt.label}
                     </button>
                   ))}
                 </div>
