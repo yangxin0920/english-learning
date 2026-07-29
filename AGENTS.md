@@ -6,7 +6,7 @@
 - **路由**: React Router DOM
 - **UI**: Tailwind CSS
 - **发音**: Web Speech API (浏览器原生) + coze-coding-dev-sdk TTS/ASR
-- **存储**: localStorage
+- **存储**: localStorage + Supabase (账号系统)
 
 ## 目录结构
 
@@ -17,7 +17,7 @@
 │   ├── prepare.sh      # 预处理脚本
 │   └── start.sh        # 生产环境启动脚本
 ├── server/             # 服务端逻辑（Express，提供SPA静态文件服务）
-│   ├── routes/         # API 路由（含 /api/tts, /api/asr 语音接口）
+│   ├── routes/         # API 路由（含 /api/tts, /api/asr 语音接口，/api/supabase-config 认证配置）
 │   ├── server.ts       # Express 服务入口
 │   └── vite.ts         # Vite 中间件集成
 ├── src/                # 前端源码
@@ -44,8 +44,16 @@
 │       ├── CourseDetailPage.tsx # 课程详情
 │       ├── PracticePage.tsx    # 练习页（含三种模式 + 错题复习）
 │       ├── StatsPage.tsx       # 学习数据统计
-│       └── AchievementsPage.tsx # 学习中心（成就/等级/错题本/每日挑战）
-├── index.html          # 入口 HTML
+│       ├── AchievementsPage.tsx # 学习中心（成就/等级/错题本/每日挑战）
+│       ├── LoginPage.tsx       # 登录注册页（邮箱/手机号）
+│       └── ProfilePage.tsx     # 个人资料页（用户信息/学习数据）
+│   ├── storage/        # 存储层
+│   │   └── database/   # 数据库客户端
+│   │       └── supabase-client.ts  # Supabase 客户端初始化
+│   └── lib/            # 库文件
+│       ├── supabase-config-inject.tsx  # Supabase 配置注入
+│       └── supabase-browser.ts         # 浏览器端 Supabase 客户端
+── index.html          # 入口 HTML
 ├── package.json        # 项目依赖管理
 ├── tsconfig.json       # TypeScript 配置
 └── vite.config.ts      # Vite 配置（含 React 插件）
@@ -64,6 +72,7 @@
 - **错题本**: 自动收集错题，掌握度追踪（连续答对3次标记为已掌握），支持错题复习模式
 - **课程管理**: 预置5套课程，进度localStorage持久化
 - **学习数据**: 热力图、学习时长、连击记录
+- **账号系统**: Supabase Auth 认证（邮箱/手机号登录注册），个人资料页，学习数据云端同步
 
 ## 包管理规范
 
