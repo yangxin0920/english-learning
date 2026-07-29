@@ -113,7 +113,7 @@ export function CourseDetailPage() {
 
       {/* Practice Modes */}
       <h2 className="text-xl font-bold mb-4" style={{ color: 'var(--foreground)' }}>选择学习模式</h2>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
         {modes.map(mode => (
           <Link
             key={mode.key}
@@ -128,6 +128,26 @@ export function CourseDetailPage() {
           </Link>
         ))}
       </div>
+
+      {/* Word Pass Mode */}
+      <Link
+        to={`/wordpass/${course.id}`}
+        className="block rounded-2xl p-6 border no-underline transition-all duration-300 hover:scale-[1.02] hover:shadow-lg mb-8"
+        style={{ background: 'linear-gradient(135deg, var(--primary)15, var(--primary)05)', borderColor: 'var(--primary)40' }}
+      >
+        <div className="flex items-center gap-4">
+          <div className="text-5xl">🏆</div>
+          <div className="flex-1">
+            <h3 className="font-bold text-lg" style={{ color: 'var(--foreground)' }}>单词通关</h3>
+            <p className="text-sm opacity-60" style={{ color: 'var(--muted)' }}>
+              游戏化闯关 · 生命值挑战 · 星星评级 · 解锁下一关
+            </p>
+          </div>
+          <svg className="w-6 h-6 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24" style={{ color: 'var(--primary)' }}>
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+          </svg>
+        </div>
+      </Link>
 
       {/* Sentence List */}
       <h2 className="text-xl font-bold mb-4" style={{ color: 'var(--foreground)' }}>句子列表</h2>

@@ -7,6 +7,8 @@ import { PracticePage } from './pages/PracticePage';
 import { StatsPage } from './pages/StatsPage';
 import AchievementsPage from './pages/AchievementsPage';
 import CreateCoursePage from './pages/CreateCoursePage';
+import WordPassMapPage from './pages/WordPassMapPage';
+import WordPassPlayPage from './pages/WordPassPlayPage';
 import { useTheme, useLocalStorage } from './hooks/useLocalStorage';
 import type { UserStats, WrongSentence, DailyChallenge } from './types';
 import { generateDailyChallenge } from './utils/challenges';
@@ -54,6 +56,11 @@ export default function App() {
               dailyChallenge={dailyChallenge}
             />
           }
+        />
+        <Route path="/wordpass/:courseId" element={<WordPassMapPage />} />
+        <Route
+          path="/wordpass/:courseId/play/:levelId"
+          element={<WordPassPlayPage />}
         />
       </Routes>
     </Layout>

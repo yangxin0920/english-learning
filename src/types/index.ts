@@ -133,3 +133,36 @@ export interface WrongSentence {
   correctCount: number;
   mastered: boolean; // true if answered correctly 3 times in a row
 }
+
+// Word Pass (闯关) System
+export interface WordPassLevel {
+  id: string;
+  courseId: string;
+  levelNumber: number;
+  title: string;
+  sentences: Sentence[];
+  requiredStars: number; // stars needed to unlock next level (0 = always unlocked)
+}
+
+export interface WordPassProgress {
+  levelId: string;
+  stars: number; // 0-3
+  bestScore: number;
+  completed: boolean;
+  completedAt?: string;
+  attempts: number;
+}
+
+export interface WordPassSession {
+  levelId: string;
+  currentIndex: number;
+  lives: number;
+  maxLives: number;
+  combo: number;
+  maxCombo: number;
+  score: number;
+  correctCount: number;
+  totalCount: number;
+  startTime: number;
+  results: SentenceResult[];
+}
