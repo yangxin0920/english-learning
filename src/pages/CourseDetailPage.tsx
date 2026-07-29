@@ -1,14 +1,27 @@
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { getCourseById, getDifficultyLabel } from '../data/courses';
 import { useLocalStorage } from '../hooks/useLocalStorage';
-import type { CourseProgress, PracticeMode } from '../types';
+import type { Course, CourseProgress, PracticeMode } from '../types';
+
+function getCustomCourseById(id: string): Course | undefined {
+  try {
+    const raw = localStorage.getItem('customCourses');
+    const customs: Course[] = raw ? JSON.parse(raw) : [];
+    return customs.find(c => c.id === id);
+  } catch {
+    return undefined;
+  }
+}
 
 export function CourseDetailPage() {
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
   const [progress, setProgress] = useLocalStorage<CourseProgress[]>('course-progress', []);
   
-  const course = getCourseById(courseId || '');
+  const builtinCourse = getCourseById(courseId || '');
+  const customCourse = getCustomCourseById(courseId || '');
+  const course = builtinCourse || customCourse;
+  const isCustom = Boolean(customCourse);
   if (!course) {
     return (
       <div className="text-center py-20 animate-fade-in">
@@ -75,15 +88,26 @@ export function CourseDetailPage() {
             <div className="text-lg font-bold" style={{ color: course.color }}>{percent}%</div>
           </div>
 
-          {completed > 0 && (
-            <button
-              onClick={handleResetProgress}
-              className="text-xs bg-transparent border-0 cursor-pointer opacity-50 hover:opacity-100 transition-opacity"
-              style={{ color: 'var(--danger)' }}
-            >
-              重置进度
-            </button>
-          )}
+          <div className="flex items-center gap-3">
+            {completed > 0 && (
+              <button
+                onClick={handleResetProgress}
+                className="text-xs bg-transparent border-0 cursor-pointer opacity-50 hover:opacity-100 transition-opacity"
+                style={{ color: 'var(--danger)' }}
+              >
+                重置进度
+              </button>
+            )}
+            {isCustom && (
+              <Link
+                to={`/courses/edit/${course.id}`}
+                className="text-xs no-underline opacity-50 hover:opacity-100 transition-opacity"
+                style={{ color: 'var(--primary)' }}
+              >
+                编辑课程
+              </Link>
+            )}
+          </div>
         </div>
       </div>
 

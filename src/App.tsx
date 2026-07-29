@@ -6,6 +6,7 @@ import { CourseDetailPage } from './pages/CourseDetailPage';
 import { PracticePage } from './pages/PracticePage';
 import { StatsPage } from './pages/StatsPage';
 import AchievementsPage from './pages/AchievementsPage';
+import CreateCoursePage from './pages/CreateCoursePage';
 import { useTheme, useLocalStorage } from './hooks/useLocalStorage';
 import type { UserStats, WrongSentence, DailyChallenge } from './types';
 import { generateDailyChallenge } from './utils/challenges';
@@ -37,6 +38,8 @@ export default function App() {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/courses" element={<CourseListPage />} />
+        <Route path="/courses/create" element={<CreateCoursePage />} />
+        <Route path="/courses/edit/:courseId" element={<CreateCoursePage />} />
         <Route path="/course/:courseId" element={<CourseDetailPage />} />
         <Route path="/practice/:courseId/:mode" element={<PracticePage />} />
         <Route path="/practice/wrongbook" element={<PracticePage />} />

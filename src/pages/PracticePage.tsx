@@ -1,6 +1,17 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getCourseById } from '../data/courses';
+import type { Course } from '../types';
+
+function getCustomCourseById(id: string): Course | undefined {
+  try {
+    const raw = localStorage.getItem('customCourses');
+    const customs: Course[] = raw ? JSON.parse(raw) : [];
+    return customs.find(c => c.id === id);
+  } catch {
+    return undefined;
+  }
+}
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { calculateRating, calculateScore, getComboLabel, getRatingColor } from '../utils/scoring';
 import { speakSentence, playCorrectSound, playWrongSound, playComboSound, recognizeSpeech } from '../utils/speech';
@@ -34,7 +45,7 @@ export function PracticePage() {
     }
   }, [isWrongbookMode, wrongBook]);
 
-  const course = isWrongbookMode ? null : getCourseById(courseId || '');
+  const course = isWrongbookMode ? null : (getCourseById(courseId || '') || getCustomCourseById(courseId || ''));
   const sentences = isWrongbookMode ? wrongBookSentences : (course?.sentences || []);
 
   const [currentIndex, setCurrentIndex] = useState(0);
