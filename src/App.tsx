@@ -5,10 +5,32 @@ import { CourseListPage } from './pages/CourseListPage';
 import { CourseDetailPage } from './pages/CourseDetailPage';
 import { PracticePage } from './pages/PracticePage';
 import { StatsPage } from './pages/StatsPage';
-import { useTheme } from './hooks/useLocalStorage';
+import AchievementsPage from './pages/AchievementsPage';
+import { useTheme, useLocalStorage } from './hooks/useLocalStorage';
+import type { UserStats, WrongSentence, DailyChallenge } from './types';
+import { generateDailyChallenge } from './utils/challenges';
+import { getTodayStr } from './utils/challenges';
 
 export default function App() {
   const { isDark, toggleTheme } = useTheme();
+  const [stats] = useLocalStorage<UserStats>('englishStats', {
+    totalPoints: 0,
+    totalSentences: 0,
+    totalCombo: 0,
+    maxCombo: 0,
+    studyDays: {},
+    streak: 0,
+    lastStudyDate: '',
+  });
+  const [unlockedAchievements] = useLocalStorage<string[]>('unlockedAchievements', []);
+  const [wrongBook] = useLocalStorage<WrongSentence[]>('wrongBook', []);
+
+  // Generate daily challenge
+  const today = getTodayStr();
+  const [dailyChallenge] = useLocalStorage<DailyChallenge | null>(
+    'dailyChallenge',
+    generateDailyChallenge(today)
+  );
 
   return (
     <Layout isDark={isDark} toggleTheme={toggleTheme}>
@@ -17,7 +39,19 @@ export default function App() {
         <Route path="/courses" element={<CourseListPage />} />
         <Route path="/course/:courseId" element={<CourseDetailPage />} />
         <Route path="/practice/:courseId/:mode" element={<PracticePage />} />
+        <Route path="/practice/wrongbook" element={<PracticePage />} />
         <Route path="/stats" element={<StatsPage />} />
+        <Route
+          path="/achievements"
+          element={
+            <AchievementsPage
+              stats={stats}
+              unlockedAchievements={unlockedAchievements}
+              wrongBook={wrongBook}
+              dailyChallenge={dailyChallenge}
+            />
+          }
+        />
       </Routes>
     </Layout>
   );

@@ -1,8 +1,10 @@
 import { Link } from 'react-router-dom';
 import { courses } from '../data/courses';
 import { useLocalStorage } from '../hooks/useLocalStorage';
-import type { UserStats, CourseProgress } from '../types';
+import type { UserStats, CourseProgress, DailyChallenge } from '../types';
 import { getDifficultyLabel } from '../data/courses';
+import { getLevelInfo, getLevelProgress, LEVELS } from '../utils/levels';
+import { generateDailyChallenge, getTodayStr } from '../utils/challenges';
 
 function getDefaultStats(): UserStats {
   return {
@@ -19,10 +21,15 @@ function getDefaultStats(): UserStats {
 export function HomePage() {
   const [stats] = useLocalStorage<UserStats>('user-stats', getDefaultStats());
   const [progress] = useLocalStorage<CourseProgress[]>('course-progress', []);
+  const [dailyChallenge] = useLocalStorage<DailyChallenge | null>('dailyChallenge', generateDailyChallenge(getTodayStr()));
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = getTodayStr();
   const todayStats = stats.studyDays[today];
   const totalCompleted = progress.reduce((sum, p) => sum + p.completedSentenceIds.length, 0);
+  const levelInfo = getLevelInfo(stats.totalPoints);
+  const levelProgress = getLevelProgress(stats.totalPoints);
+  const currentLevelData = LEVELS[levelInfo.level - 1];
+  const nextLevelData = LEVELS[levelInfo.level] || null;
 
   return (
     <div className="min-h-screen">
@@ -64,12 +71,74 @@ export function HomePage() {
       </section>
 
       {/* Quick Stats */}
-      <section className="max-w-4xl mx-auto px-4 -mt-4 mb-12">
+      <section className="max-w-4xl mx-auto px-4 -mt-4 mb-6">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <StatCard icon="🔥" label="连续学习" value={`${stats.streak} 天`} color="#ef4444" />
           <StatCard icon="⭐" label="总积分" value={stats.totalPoints.toString()} color="#fbbf24" />
           <StatCard icon="📝" label="已学句子" value={totalCompleted.toString()} color="#6366f1" />
           <StatCard icon="🎯" label="最高连击" value={stats.maxCombo.toString()} color="#10b981" />
+        </div>
+      </section>
+
+      {/* Level & Daily Challenge */}
+      <section className="max-w-4xl mx-auto px-4 mb-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {/* Level Card */}
+          <Link to="/achievements" className="no-underline">
+            <div className="rounded-2xl p-5 border transition-all duration-300 hover:scale-[1.02] hover:shadow-lg cursor-pointer" style={{ background: 'var(--card)', borderColor: 'var(--card-border)' }}>
+              <div className="flex items-center gap-3 mb-3">
+                <div className="text-3xl">{currentLevelData.icon}</div>
+                <div>
+                  <div className="text-sm opacity-60" style={{ color: 'var(--muted)' }}>当前等级</div>
+                  <div className="font-bold text-lg" style={{ color: currentLevelData.color }}>
+                    Lv.{levelInfo.level} {levelInfo.title}
+                  </div>
+                </div>
+              </div>
+              <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--muted-light)' }}>
+                <div
+                  className="h-full rounded-full transition-all duration-500"
+                  style={{ width: `${levelProgress.percent}%`, background: currentLevelData.color }}
+                />
+              </div>
+              <div className="text-xs mt-1.5 opacity-50" style={{ color: 'var(--muted)' }}>
+                {levelProgress.current} / {levelProgress.needed} XP
+                {nextLevelData && ` → Lv.${nextLevelData.level} ${nextLevelData.title}`}
+              </div>
+            </div>
+          </Link>
+
+          {/* Daily Challenge Card */}
+          <Link to="/achievements" className="no-underline">
+            <div className="rounded-2xl p-5 border transition-all duration-300 hover:scale-[1.02] hover:shadow-lg cursor-pointer" style={{ background: 'var(--card)', borderColor: dailyChallenge?.completed ? 'var(--success)' : 'var(--card-border)' }}>
+              <div className="flex items-center gap-3 mb-3">
+                <div className="text-3xl">🎯</div>
+                <div>
+                  <div className="text-sm opacity-60" style={{ color: 'var(--muted)' }}>每日挑战</div>
+                  <div className="font-bold text-lg" style={{ color: 'var(--foreground)' }}>
+                    {dailyChallenge?.title || '今日挑战'}
+                  </div>
+                </div>
+              </div>
+              {dailyChallenge && (
+                <>
+                  <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--muted-light)' }}>
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${Math.min(100, (dailyChallenge.progress / dailyChallenge.target) * 100)}%`,
+                        background: dailyChallenge.completed ? 'var(--success)' : 'var(--primary)'
+                      }}
+                    />
+                  </div>
+                  <div className="text-xs mt-1.5 opacity-50" style={{ color: 'var(--muted)' }}>
+                    {dailyChallenge.completed ? '✓ 已完成' : `${dailyChallenge.progress} / ${dailyChallenge.target}`}
+                    {' · '}奖励 +{dailyChallenge.reward} 积分
+                  </div>
+                </>
+              )}
+            </div>
+          </Link>
         </div>
       </section>
 

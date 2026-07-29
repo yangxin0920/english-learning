@@ -26,7 +26,8 @@ export function Layout({ children, isDark, toggleTheme }: LayoutProps) {
 
           <div className="flex items-center gap-1 sm:gap-3">
             <NavLink to="/" active={location.pathname === '/'} label="首页" icon="🏠" />
-            <NavLink to="/courses" active={location.pathname.startsWith('/course') || location.pathname.startsWith('/practice')} label="课程" icon="📚" />
+            <NavLink to="/courses" active={location.pathname.startsWith('/course') || (location.pathname.startsWith('/practice') && location.pathname !== '/practice/wrongbook')} label="课程" icon="📚" />
+            <NavLink to="/achievements" active={location.pathname === '/achievements'} label="成就" icon="🏆" />
             <NavLink to="/stats" active={location.pathname === '/stats'} label="数据" icon="📊" />
             
             <button

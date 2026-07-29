@@ -4,7 +4,10 @@ import { getCourseById } from '../data/courses';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { calculateRating, calculateScore, getComboLabel, getRatingColor } from '../utils/scoring';
 import { speakSentence, playCorrectSound, playWrongSound, playComboSound, recognizeSpeech } from '../utils/speech';
-import type { PracticeMode, Sentence, UserStats, CourseProgress, DayStats, Rating } from '../types';
+import { checkAchievements } from '../data/achievements';
+import { calculateXPGain, getLevelInfo } from '../utils/levels';
+import { generateDailyChallenge, updateChallengeProgress, getTodayStr } from '../utils/challenges';
+import type { PracticeMode, Sentence, UserStats, CourseProgress, DayStats, Rating, WrongSentence, DailyChallenge } from '../types';
 
 function getDefaultStats(): UserStats {
   return { totalPoints: 0, totalSentences: 0, totalCombo: 0, maxCombo: 0, studyDays: {}, streak: 0, lastStudyDate: '' };
@@ -13,7 +16,26 @@ function getDefaultStats(): UserStats {
 export function PracticePage() {
   const { courseId, mode } = useParams<{ courseId: string; mode: PracticeMode }>();
   const navigate = useNavigate();
-  const course = getCourseById(courseId || '');
+
+  // Wrongbook mode support
+  const isWrongbookMode = courseId === 'wrongbook';
+  const [wrongBookSentences, setWrongBookSentences] = useState<Sentence[]>([]);
+  const [wrongBook, setWrongBook] = useLocalStorage<WrongSentence[]>('wrongBook', []);
+
+  useEffect(() => {
+    if (isWrongbookMode) {
+      const unmastered = wrongBook.filter(w => !w.mastered);
+      setWrongBookSentences(unmastered.map(w => ({
+        id: w.sentenceId,
+        chinese: w.chinese,
+        english: w.english,
+        words: w.words,
+      })));
+    }
+  }, [isWrongbookMode, wrongBook]);
+
+  const course = isWrongbookMode ? null : getCourseById(courseId || '');
+  const sentences = isWrongbookMode ? wrongBookSentences : (course?.sentences || []);
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [combo, setCombo] = useState(0);
@@ -23,11 +45,17 @@ export function PracticePage() {
   const [showResult, setShowResult] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
   const [startTime] = useState(Date.now());
+  const [newAchievements, setNewAchievements] = useState<string[]>([]);
+  const [xpGained, setXpGained] = useState(0);
+  const [challengeReward, setChallengeReward] = useState(0);
 
   const [, setStats] = useLocalStorage<UserStats>('user-stats', getDefaultStats());
   const [, setProgress] = useLocalStorage<CourseProgress[]>('course-progress', []);
+  const [unlockedAchievements, setUnlockedAchievements] = useLocalStorage<string[]>('unlockedAchievements', []);
+  const [sssCount, setSssCount] = useLocalStorage<number>('sssCount', 0);
+  const [dailyChallenge, setDailyChallenge] = useLocalStorage<DailyChallenge | null>('dailyChallenge', generateDailyChallenge(getTodayStr()));
 
-  if (!course) {
+  if (!isWrongbookMode && !course) {
     return (
       <div className="text-center py-20">
         <div className="text-5xl mb-4">😕</div>
@@ -37,8 +65,19 @@ export function PracticePage() {
     );
   }
 
-  const currentSentence = course.sentences[currentIndex];
-  const totalSentences = course.sentences.length;
+  if (isWrongbookMode && wrongBookSentences.length === 0) {
+    return (
+      <div className="text-center py-20">
+        <div className="text-5xl mb-4">🎉</div>
+        <h2 className="text-xl font-bold mb-2" style={{ color: 'var(--foreground)' }}>错题本为空</h2>
+        <p className="opacity-60 mb-4" style={{ color: 'var(--muted)' }}>太棒了！继续保持！</p>
+        <button onClick={() => navigate('/achievements')} className="bg-transparent border-0 cursor-pointer" style={{ color: 'var(--primary)' }}>返回学习中心</button>
+      </div>
+    );
+  }
+
+  const currentSentence = sentences[currentIndex];
+  const totalSentences = sentences.length;
 
   const handleSentenceComplete = useCallback((correct: boolean, attempts: number) => {
     if (!currentSentence) return;
@@ -59,6 +98,66 @@ export function PracticePage() {
       playWrongSound();
     }
 
+    // Track wrong answers
+    if (!correct) {
+      setWrongBook(prev => {
+        const existing = prev.find(w => w.sentenceId === currentSentence.id);
+        if (existing) {
+          return prev.map(w => w.sentenceId === currentSentence.id ? {
+            ...w,
+            wrongCount: w.wrongCount + 1,
+            lastWrongDate: new Date().toISOString(),
+          } : w);
+        }
+        return [...prev, {
+          sentenceId: currentSentence.id,
+          courseId: course?.id || 'wrongbook',
+          chinese: currentSentence.chinese,
+          english: currentSentence.english,
+          words: currentSentence.words,
+          wrongCount: 1,
+          lastWrongDate: new Date().toISOString(),
+          correctCount: 0,
+          mastered: false,
+        }];
+      });
+    } else {
+      // Update correct count for mastery
+      setWrongBook(prev => {
+        const existing = prev.find(w => w.sentenceId === currentSentence.id);
+        if (existing) {
+          const newCorrectCount = existing.correctCount + 1;
+          return prev.map(w => w.sentenceId === currentSentence.id ? {
+            ...w,
+            correctCount: newCorrectCount,
+            mastered: newCorrectCount >= 3,
+          } : w);
+        }
+        return prev;
+      });
+    }
+
+    // Update daily challenge progress
+    if (dailyChallenge && !dailyChallenge.completed) {
+      setDailyChallenge(prev => {
+        if (!prev || prev.completed) return prev;
+        let updated = prev;
+        if (prev.type === 'score') {
+          updated = updateChallengeProgress(prev, { type: 'score', value: sentenceScore });
+        } else if (prev.type === 'combo') {
+          updated = updateChallengeProgress(prev, { type: 'combo', value: newCombo });
+        } else if (prev.type === 'sentences') {
+          updated = updateChallengeProgress(prev, { type: 'sentences', value: 1 });
+        } else if (prev.type === 'mode' && mode === prev.mode) {
+          updated = updateChallengeProgress(prev, { type: 'mode', value: 1, mode });
+        }
+        if (updated.completed && !prev.completed) {
+          setChallengeReward(prev.reward);
+        }
+        return updated;
+      });
+    }
+
     setResults(prev => [...prev, { sentenceId: currentSentence.id, correct, score: sentenceScore, rating }]);
 
     setTimeout(() => {
@@ -70,29 +169,46 @@ export function PracticePage() {
         setShowResult(false);
       }
     }, correct ? 1200 : 2000);
-  }, [combo, maxCombo, currentIndex, totalSentences, currentSentence, startTime]);
+  }, [combo, maxCombo, currentIndex, totalSentences, currentSentence, startTime, course, mode, dailyChallenge]);
 
   // Save progress when finished
   useEffect(() => {
-    if (!isFinished || !course) return;
+    if (!isFinished || (!course && !isWrongbookMode)) return;
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = getTodayStr();
     const completedIds = results.filter(r => r.correct).map(r => r.sentenceId);
     const elapsedMinutes = Math.round((Date.now() - startTime) / 60000);
+    const sssResults = results.filter(r => r.rating === 'SSS');
+    const isPerfectSession = results.length >= 5 && sssResults.length === results.length;
 
     // Update course progress
-    setProgress(prev => {
-      const existing = prev.find(p => p.courseId === course.id);
-      if (existing) {
-        return prev.map(p => p.courseId === course.id ? {
-          ...p,
-          completedSentenceIds: [...new Set([...p.completedSentenceIds, ...completedIds])],
-          bestScores: { ...p.bestScores },
-          lastPracticeDate: today,
-        } : p);
+    if (course) {
+      setProgress(prev => {
+        const existing = prev.find(p => p.courseId === course.id);
+        if (existing) {
+          return prev.map(p => p.courseId === course.id ? {
+            ...p,
+            completedSentenceIds: [...new Set([...p.completedSentenceIds, ...completedIds])],
+            bestScores: { ...p.bestScores },
+            lastPracticeDate: today,
+          } : p);
+        }
+        return [...prev, { courseId: course.id, completedSentenceIds: completedIds, bestScores: {}, lastPracticeDate: today }];
+      });
+    }
+
+    // Calculate total XP gained
+    let totalXP = 0;
+    results.forEach(r => {
+      if (r.correct) {
+        totalXP += calculateXPGain(r.score, 0, r.rating);
       }
-      return [...prev, { courseId: course.id, completedSentenceIds: completedIds, bestScores: {}, lastPracticeDate: today }];
     });
+    // Challenge reward XP
+    if (challengeReward > 0) {
+      totalXP += Math.round(challengeReward / 5);
+    }
+    setXpGained(totalXP);
 
     // Update user stats
     setStats(prev => {
@@ -100,11 +216,42 @@ export function PracticePage() {
       const newStreak = prev.lastStudyDate === today ? prev.streak : 
         prev.lastStudyDate === new Date(Date.now() - 86400000).toISOString().split('T')[0] ? prev.streak + 1 : 1;
 
+      const newTotalPoints = prev.totalPoints + score + challengeReward;
+      const newTotalSentences = prev.totalSentences + completedIds.length;
+      const newMaxCombo = Math.max(prev.maxCombo, maxCombo);
+
+      // Check achievements
+      const newUnlocked = checkAchievements(
+        {
+          totalSentences: newTotalSentences,
+          maxCombo: newMaxCombo,
+          streak: newStreak,
+          totalPoints: newTotalPoints,
+          sssCount: sssCount + sssResults.length,
+          perfectSession: isPerfectSession,
+        },
+        unlockedAchievements
+      );
+
+      if (newUnlocked.length > 0) {
+        const newIds = [...unlockedAchievements, ...newUnlocked.map(a => a.id)];
+        setUnlockedAchievements(newIds);
+        setNewAchievements(newUnlocked.map(a => `${a.icon} ${a.title}`));
+        // Achievement bonus points
+        const bonusPoints = newUnlocked.reduce((sum, a) => sum + a.points, 0);
+        setScore(prev => prev + bonusPoints);
+      }
+
+      // Update SSS count
+      if (sssResults.length > 0) {
+        setSssCount(prev => prev + sssResults.length);
+      }
+
       return {
-        totalPoints: prev.totalPoints + score,
-        totalSentences: prev.totalSentences + completedIds.length,
+        totalPoints: newTotalPoints,
+        totalSentences: newTotalSentences,
         totalCombo: prev.totalCombo + maxCombo,
-        maxCombo: Math.max(prev.maxCombo, maxCombo),
+        maxCombo: newMaxCombo,
         streak: newStreak,
         lastStudyDate: today,
         studyDays: {
@@ -114,7 +261,7 @@ export function PracticePage() {
             sentencesCompleted: dayStats.sentencesCompleted + completedIds.length,
             timeSpent: dayStats.timeSpent + elapsedMinutes,
             maxCombo: Math.max(dayStats.maxCombo, maxCombo),
-            points: dayStats.points + score,
+            points: dayStats.points + score + challengeReward,
           },
         },
       };
@@ -123,15 +270,15 @@ export function PracticePage() {
 
   if (isFinished && showResult) {
     const correctCount = results.filter(r => r.correct).length;
-    const avgScore = results.length > 0 ? Math.round(score / results.length) : 0;
     const overallRating = calculateRating(Math.round((correctCount / totalSentences) * 100));
+    const levelInfo = getLevelInfo(score);
 
     return (
       <div className="max-w-lg mx-auto py-8 animate-scale-in">
         <div className="rounded-2xl p-8 border text-center" style={{ background: 'var(--card)', borderColor: 'var(--card-border)' }}>
           <div className="text-6xl mb-4 animate-bounce-in">🏆</div>
           <h2 className="text-2xl font-bold mb-2" style={{ color: 'var(--foreground)' }}>练习完成！</h2>
-          <p className="text-sm opacity-60 mb-6" style={{ color: 'var(--muted)' }}>{course.title}</p>
+          <p className="text-sm opacity-60 mb-6" style={{ color: 'var(--muted)' }}>{isWrongbookMode ? '错题复习' : course?.title}</p>
 
           {/* Rating */}
           <div className="mb-6">
@@ -141,7 +288,7 @@ export function PracticePage() {
           </div>
 
           {/* Stats Grid */}
-          <div className="grid grid-cols-2 gap-4 mb-6">
+          <div className="grid grid-cols-2 gap-4 mb-4">
             <div className="rounded-xl p-3" style={{ background: 'var(--muted-light)' }}>
               <div className="text-xl font-bold" style={{ color: 'var(--primary)' }}>{score}</div>
               <div className="text-xs opacity-60" style={{ color: 'var(--muted)' }}>总积分</div>
@@ -155,18 +302,46 @@ export function PracticePage() {
               <div className="text-xs opacity-60" style={{ color: 'var(--muted)' }}>最高连击</div>
             </div>
             <div className="rounded-xl p-3" style={{ background: 'var(--muted-light)' }}>
-              <div className="text-xl font-bold" style={{ color: 'var(--accent)' }}>{avgScore}</div>
-              <div className="text-xs opacity-60" style={{ color: 'var(--muted)' }}>平均得分</div>
+              <div className="text-xl font-bold" style={{ color: 'var(--accent)' }}>+{xpGained} XP</div>
+              <div className="text-xs opacity-60" style={{ color: 'var(--muted)' }}>经验值</div>
             </div>
           </div>
 
+          {/* Level Progress */}
+          <div className="rounded-xl p-3 mb-4" style={{ background: 'var(--muted-light)' }}>
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>
+                {levelInfo.icon} Lv.{levelInfo.level} {levelInfo.title}
+              </span>
+            </div>
+          </div>
+
+          {/* New Achievements */}
+          {newAchievements.length > 0 && (
+            <div className="rounded-xl p-4 mb-4 border-2" style={{ borderColor: 'var(--warning)', background: 'rgba(245, 158, 11, 0.05)' }}>
+              <div className="text-sm font-bold mb-2" style={{ color: 'var(--warning)' }}>🎉 新成就解锁！</div>
+              {newAchievements.map((ach, i) => (
+                <div key={i} className="text-sm font-medium animate-bounce-in" style={{ color: 'var(--foreground)' }}>
+                  {ach}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Challenge Completed */}
+          {challengeReward > 0 && (
+            <div className="rounded-xl p-3 mb-4" style={{ background: 'rgba(16, 185, 129, 0.05)', border: '1px solid var(--success)' }}>
+              <div className="text-sm font-bold" style={{ color: 'var(--success)' }}>🎯 每日挑战完成！+{challengeReward} 积分</div>
+            </div>
+          )}
+
           <div className="flex gap-3">
             <button
-              onClick={() => navigate(`/course/${course.id}`)}
+              onClick={() => navigate(isWrongbookMode ? '/achievements' : `/course/${course?.id}`)}
               className="flex-1 py-3 rounded-xl font-semibold border-0 cursor-pointer transition-all hover:scale-105"
               style={{ background: 'var(--muted-light)', color: 'var(--foreground)' }}
             >
-              返回课程
+              {isWrongbookMode ? '返回' : '返回课程'}
             </button>
             <button
               onClick={() => {
@@ -177,6 +352,9 @@ export function PracticePage() {
                 setResults([]);
                 setIsFinished(false);
                 setShowResult(false);
+                setNewAchievements([]);
+                setXpGained(0);
+                setChallengeReward(0);
               }}
               className="flex-1 py-3 rounded-xl font-semibold text-white border-0 cursor-pointer transition-all hover:scale-105"
               style={{ background: 'var(--primary)' }}
